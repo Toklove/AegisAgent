@@ -1,22 +1,23 @@
 "use client";
 
+import { Alert, Button, Card, Empty, Input, Progress, Space, Switch, Tag } from "antd";
 import {
   Bot,
   CheckCircle2,
-  Loader2,
   Send,
   ShieldAlert,
   Sparkles,
   Zap,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useI18n } from "@/lib/i18n";
 import type { AgentRun } from "@/lib/types";
 import {
   cn,
   formatRelativeTime,
-  getRiskBarColor,
   getRiskColor,
-  getRunStatusStyles,
+  getRiskStrokeColor,
+  getRunStatusAntdColor,
 } from "@/lib/utils";
 import { LangGraphTrace } from "./LangGraphTrace";
 
@@ -29,13 +30,6 @@ interface AgentConsoleProps {
   onRejectRun: (runId: string, note?: string) => Promise<void>;
 }
 
-const QUICK_PROMPTS = [
-  "Audit primary vault risk and summarize recent anomalies",
-  "Check for unlimited ERC-20 approvals and recommend revocation",
-  "Simulate emergency vault pause and estimate Sepolia gas cost",
-  "Inspect Sepolia gas price, guardian balance, and vault pause status",
-];
-
 export function AgentConsole({
   runs,
   explorerUrl,
@@ -44,6 +38,7 @@ export function AgentConsole({
   onApproveRun,
   onRejectRun,
 }: AgentConsoleProps) {
+  const { t, locale, format } = useI18n();
   const [prompt, setPrompt] = useState("");
   const [autoExecuteOverride, setAutoExecuteOverride] = useState(false);
   const [busyRunId, setBusyRunId] = useState<string | null>(null);
@@ -85,153 +80,151 @@ export function AgentConsole({
     <div className="space-y-6">
       {/* HITL Pending Approvals Banner */}
       {pendingRuns.length > 0 && (
-        <div className="rounded-2xl border border-amber-500/40 bg-gradient-to-r from-amber-500/15 via-amber-500/8 to-transparent p-4 shadow-glow-amber">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <ShieldAlert className="h-5 w-5 text-amber-300" />
-              <div>
-                <div className="text-sm font-semibold text-amber-200">
-                  {pendingRuns.length} Guardian Execution
-                  {pendingRuns.length > 1 ? "s" : ""} Awaiting Human Approval
-                </div>
-                <p className="text-xs text-amber-100/75">
-                  Review the LangGraph simulation trace below and click Approve &
-                  Execute or Reject.
-                </p>
-              </div>
+        <Alert
+          type="warning"
+          showIcon
+          icon={<ShieldAlert className="h-5 w-5 text-amber-300" />}
+          className="!rounded-2xl !border-amber-500/40 !bg-amber-500/10"
+          title={
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-amber-200">
+                {format(
+                  pendingRuns.length > 1
+                    ? t.agent.pendingBannerPlural
+                    : t.agent.pendingBannerSingle,
+                  { n: pendingRuns.length }
+                )}
+              </span>
+              <Tag color="warning" className="!m-0 !font-mono !text-xs">
+                {t.agent.hitlBadge}
+              </Tag>
             </div>
-            <span className="rounded-full border border-amber-400/40 bg-amber-500/20 px-3 py-1 font-mono text-xs font-semibold text-amber-200">
-              HITL INTERRUPT ACTIVE
+          }
+          description={
+            <span className="text-xs text-amber-100/80">
+              {t.agent.pendingBannerDesc}
             </span>
-          </div>
-        </div>
+          }
+        />
       )}
 
       {/* Interactive Operator Prompt Workbench */}
-      <section className="aegis-card rounded-2xl p-5">
+      <Card className="aegis-card" styles={{ body: { padding: 20 } }}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
               <Bot className="h-4 w-4 text-cyan-400" />
-              AegisAgent LangGraph Reasoning Console
+              {t.agent.consoleTitle}
             </h2>
-            <p className="text-xs text-slate-400">
-              Query on-chain state, trigger risk audits, simulate defensive transactions, or invoke guardian execution
-            </p>
+            <p className="text-xs text-slate-400">{t.agent.consoleSubtitle}</p>
           </div>
 
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#1b2538] bg-[#070b15] px-3 py-1.5 text-xs">
-            <input
-              type="checkbox"
-              checked={autoExecuteOverride}
-              onChange={(e) => setAutoExecuteOverride(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-cyan-400 focus:ring-cyan-500"
-            />
+          <div className="inline-flex items-center gap-2.5 rounded-xl border border-[#1b2538] bg-[#070b15] px-3 py-1.5 text-xs">
             <Zap className="h-3.5 w-3.5 text-amber-400" />
-            <span className="text-slate-300">Auto-Execute Override</span>
-          </label>
+            <span className="text-slate-300">{t.agent.autoExecuteOverride}</span>
+            <Switch
+              size="small"
+              checked={autoExecuteOverride}
+              onChange={(checked) => setAutoExecuteOverride(checked)}
+            />
+          </div>
         </div>
 
         {/* Quick-Prompt Chips */}
         <div className="mb-3 flex flex-wrap gap-2">
-          {QUICK_PROMPTS.map((chip) => (
-            <button
+          {t.agent.quickPrompts.map((chip) => (
+            <Button
               key={chip}
-              type="button"
+              size="small"
+              shape="round"
               disabled={runningPrompt}
+              icon={<Sparkles className="h-3 w-3 text-cyan-400" />}
               onClick={() => handleQuickPrompt(chip)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#1b2538] bg-[#090f1d] px-3 py-1.5 text-xs text-slate-300 transition hover:border-cyan-500/45 hover:bg-cyan-500/10 hover:text-cyan-200 disabled:opacity-50"
+              className="!border-[#1b2538] !bg-[#090f1d] !text-xs !text-slate-300 hover:!border-cyan-500/45 hover:!text-cyan-200"
             >
-              <Sparkles className="h-3 w-3 text-cyan-400" />
               {chip}
-            </button>
+            </Button>
           ))}
         </div>
 
         {/* Prompt Form */}
         <form onSubmit={handleSubmit} className="flex flex-col gap-2.5 sm:flex-row">
-          <input
-            type="text"
+          <Input
+            size="large"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ask AegisAgent to analyze a threat, inspect vault telemetry, or prepare a defensive transaction…"
-            className="flex-1 rounded-xl border border-[#1b2538] bg-[#070b15] px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-500/60 focus:outline-none"
+            placeholder={t.agent.promptPlaceholder}
+            allowClear
+            className="flex-1"
           />
-          <button
-            type="submit"
-            disabled={runningPrompt || !prompt.trim()}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-cyan-400/50 bg-gradient-to-r from-cyan-500/25 to-emerald-500/20 px-5 py-3 text-sm font-semibold text-white transition hover:from-cyan-500/35 hover:to-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50"
+          <Button
+            type="primary"
+            htmlType="submit"
+            size="large"
+            loading={runningPrompt}
+            disabled={!prompt.trim()}
+            icon={<Send className="h-4 w-4" />}
           >
-            {runningPrompt ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Running Graph…
-              </>
-            ) : (
-              <>
-                <Send className="h-4 w-4" />
-                Dispatch Agent
-              </>
-            )}
-          </button>
+            {runningPrompt ? t.agent.runningGraph : t.agent.dispatchAgent}
+          </Button>
         </form>
-      </section>
+      </Card>
 
       {/* Chronological Run History */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Agent Execution History ({runs.length})
+            {format(t.agent.historyTitle, { n: runs.length })}
           </h3>
         </div>
 
         {runs.map((run) => (
-          <article
+          <Card
             key={run.id}
             className={cn(
-              "aegis-card rounded-2xl p-5",
-              run.status === "PENDING_APPROVAL" && "border-amber-500/45"
+              "aegis-card",
+              run.status === "PENDING_APPROVAL" && "!border-amber-500/45"
             )}
+            styles={{ body: { padding: 20 } }}
           >
             {/* Run Metadata Header */}
             <div className="mb-3 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded border border-[#1b2538] bg-[#070b15] px-2 py-0.5 font-mono text-[10px] uppercase text-cyan-300">
+              <div className="space-y-1.5">
+                <Space wrap size={6}>
+                  <Tag color="cyan" className="!m-0 !font-mono !text-[10px] uppercase">
                     {run.trigger_type}
-                  </span>
-                  <span
-                    className={cn(
-                      "rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold",
-                      getRunStatusStyles(run.status)
-                    )}
+                  </Tag>
+                  <Tag
+                    color={getRunStatusAntdColor(run.status)}
+                    className="!m-0 !font-mono !text-[10px] !font-semibold"
                   >
                     {run.status}
-                  </span>
+                  </Tag>
                   <span className="font-mono text-[11px] text-slate-400">
                     {run.threat_category}
                   </span>
                   <span className="text-[11px] text-slate-500">
-                    {formatRelativeTime(run.created_at)}
+                    {formatRelativeTime(run.created_at, locale)}
                   </span>
-                </div>
+                </Space>
                 <h4 className="text-sm font-semibold text-white">{run.prompt}</h4>
               </div>
 
               {/* Risk Meter */}
               <div className="w-full md:w-44">
-                <div className="mb-1 flex items-center justify-between font-mono text-xs">
-                  <span className="text-slate-400">Risk Score</span>
+                <div className="flex items-center justify-between font-mono text-xs">
+                  <span className="text-slate-400">{t.agent.riskScore}</span>
                   <span className={cn("font-bold", getRiskColor(run.risk_score))}>
                     {run.risk_score}/100
                   </span>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-                  <div
-                    className={cn("h-full rounded-full", getRiskBarColor(run.risk_score))}
-                    style={{ width: `${Math.min(100, run.risk_score)}%` }}
-                  />
-                </div>
+                <Progress
+                  percent={Math.min(100, run.risk_score)}
+                  showInfo={false}
+                  strokeColor={getRiskStrokeColor(run.risk_score)}
+                  railColor="#1e293b"
+                  size="small"
+                />
               </div>
             </div>
 
@@ -240,17 +233,18 @@ export function AgentConsole({
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                 <span className="flex items-center gap-1.5 font-medium text-emerald-300">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  AegisAgent Assessment
+                  {t.agent.assessmentTitle}
                 </span>
                 <span className="font-mono">
-                  Policy: <strong className="text-slate-200">{run.policy_decision}</strong>{" "}
-                  · Sim:{" "}
+                  {t.agent.policyLabel}:{" "}
+                  <strong className="text-slate-200">{run.policy_decision}</strong> ·{" "}
+                  {t.agent.simLabel}:{" "}
                   <strong
                     className={
                       run.simulation_ok ? "text-emerald-300" : "text-rose-300"
                     }
                   >
-                    {run.simulation_ok ? "PASS" : "WARN"}
+                    {run.simulation_ok ? t.common.pass : t.common.warn}
                   </strong>
                 </span>
               </div>
@@ -267,13 +261,13 @@ export function AgentConsole({
               onReject={handleReject}
               busyAction={busyRunId === run.id}
             />
-          </article>
+          </Card>
         ))}
 
         {runs.length === 0 && (
-          <div className="aegis-card rounded-2xl p-10 text-center text-xs text-slate-500">
-            No agent runs yet. Click a quick prompt above or type an instruction to run the LangGraph workflow.
-          </div>
+          <Card className="aegis-card">
+            <Empty description={t.agent.noRunsEmpty} />
+          </Card>
         )}
       </section>
     </div>

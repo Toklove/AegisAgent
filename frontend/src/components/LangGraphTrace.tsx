@@ -1,5 +1,6 @@
 "use client";
 
+import { Alert, Button, Input, Space, Tag } from "antd";
 import {
   AlertCircle,
   CheckCircle2,
@@ -14,17 +15,23 @@ import {
   XCircle,
 } from "lucide-react";
 import { useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import type { AgentRun, TraceNodeName, TraceStep } from "@/lib/types";
-import { cn, getExplorerTxUrl, getRunStatusStyles, truncateAddress } from "@/lib/utils";
+import {
+  cn,
+  getExplorerTxUrl,
+  getRunStatusAntdColor,
+  truncateAddress,
+} from "@/lib/utils";
 
-const CANONICAL_NODES: Array<{ id: TraceNodeName; label: string; short: string }> = [
-  { id: "monitor_ingest", label: "Monitor Ingest", short: "Ingest" },
-  { id: "onchain_enrich", label: "On-Chain Enrich", short: "Enrich" },
-  { id: "risk_analyzer", label: "Risk Analyzer", short: "Analyze" },
-  { id: "policy_guard", label: "Policy Guard", short: "Policy" },
-  { id: "tx_simulator", label: "TX Simulator", short: "Simulate" },
-  { id: "hitl_gate", label: "HITL Gate", short: "HITL" },
-  { id: "testnet_executor", label: "Testnet Executor", short: "Execute" },
+const CANONICAL_NODE_IDS: TraceNodeName[] = [
+  "monitor_ingest",
+  "onchain_enrich",
+  "risk_analyzer",
+  "policy_guard",
+  "tx_simulator",
+  "hitl_gate",
+  "testnet_executor",
 ];
 
 interface LangGraphTraceProps {
@@ -41,35 +48,35 @@ function getStepStyle(status?: TraceStep["status"]) {
     case "completed":
       return {
         border: "border-emerald-500/40 bg-emerald-500/10",
-        badge: "bg-emerald-500/15 text-emerald-300 border-emerald-500/35",
+        tagColor: "success",
         connector: "bg-emerald-500/50",
         icon: <CheckCircle2 className="h-4 w-4 text-emerald-400" />,
       };
     case "waiting":
       return {
-        border: "border-amber-500/50 bg-amber-500/12 shadow-glow-amber",
-        badge: "bg-amber-500/20 text-amber-200 border-amber-500/45",
+        border: "border-amber-500/50 bg-amber-500/12",
+        tagColor: "warning",
         connector: "bg-amber-500/50",
         icon: <Clock className="h-4 w-4 animate-pulse text-amber-300" />,
       };
     case "failed":
       return {
         border: "border-rose-500/45 bg-rose-500/10",
-        badge: "bg-rose-500/15 text-rose-300 border-rose-500/40",
+        tagColor: "error",
         connector: "bg-rose-500/40",
         icon: <XCircle className="h-4 w-4 text-rose-400" />,
       };
     case "skipped":
       return {
         border: "border-slate-700/80 bg-slate-900/60 opacity-75",
-        badge: "bg-slate-700/30 text-slate-400 border-slate-600/40",
+        tagColor: "default",
         connector: "bg-slate-700/60",
         icon: <MinusCircle className="h-4 w-4 text-slate-500" />,
       };
     default:
       return {
         border: "border-[#1b2538] bg-[#0b111e] opacity-55",
-        badge: "bg-slate-800 text-slate-500 border-slate-700",
+        tagColor: "default",
         connector: "bg-[#1b2538]",
         icon: <AlertCircle className="h-4 w-4 text-slate-600" />,
       };
@@ -84,6 +91,7 @@ export function LangGraphTrace({
   onReject,
   busyAction = false,
 }: LangGraphTraceProps) {
+  const { t, format } = useI18n();
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
   const [localBusy, setLocalBusy] = useState(false);
@@ -93,17 +101,16 @@ export function LangGraphTrace({
     traceByNode.set(step.node, step);
   }
 
-  // Merge canonical 7 nodes with any extra custom trace nodes
   const extraSteps = (run.trace || []).filter(
-    (s) => !CANONICAL_NODES.some((c) => c.id === s.node)
+    (s) => !CANONICAL_NODE_IDS.includes(s.node as TraceNodeName)
   );
 
   const pipelineNodes = [
-    ...CANONICAL_NODES.map((c) => ({
-      id: c.id,
-      label: c.label,
-      short: c.short,
-      step: traceByNode.get(c.id),
+    ...CANONICAL_NODE_IDS.map((id) => ({
+      id,
+      label: t.trace.nodes[id].label,
+      short: t.trace.nodes[id].short,
+      step: traceByNode.get(id),
     })),
     ...extraSteps.map((s) => ({
       id: s.node,
@@ -119,6 +126,21 @@ export function LangGraphTrace({
 
   const isPendingApproval = run.status === "PENDING_APPROVAL";
   const isBusy = busyAction || localBusy;
+
+  const translateStepStatus = (status?: TraceStep["status"]) => {
+    switch (status) {
+      case "completed":
+        return t.common.completed;
+      case "waiting":
+        return t.common.waiting;
+      case "failed":
+        return t.common.failed;
+      case "skipped":
+        return t.common.skipped;
+      default:
+        return t.common.pending;
+    }
+  };
 
   const handleDecision = async (kind: "approve" | "reject") => {
     if (isBusy) return;
@@ -141,45 +163,47 @@ export function LangGraphTrace({
   );
 
   return (
-    <div className="rounded-2xl border border-[#1b2538] bg-[#0a0f1c]/90 p-4">
+    <div className="rounded-xl border border-[#1b2538] bg-[#0a0f1c]/90 p-4">
       {/* Header Row */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <GitBranch className="h-4 w-4 text-cyan-400" />
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-            LangGraph Execution Pipeline
+            {t.trace.title}
           </span>
-          <span className="rounded border border-[#1b2538] bg-[#0f172a] px-2 py-0.5 font-mono text-[11px] text-slate-400">
-            {totalLatency}ms total
-          </span>
+          <Tag className="!m-0 !font-mono !text-[11px]">
+            {format(t.trace.totalLatency, { ms: totalLatency })}
+          </Tag>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={cn(
-              "rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold",
-              getRunStatusStyles(run.status)
-            )}
+        <Space size={6} wrap>
+          <Tag
+            color={getRunStatusAntdColor(run.status)}
+            className="!m-0 !font-mono !text-[11px] !font-semibold"
           >
             {run.status}
-          </span>
+          </Tag>
           {run.recommended_action && (
-            <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-[11px] text-cyan-200">
+            <Tag color="cyan" className="!m-0 !font-mono !text-[11px]">
               {run.recommended_action}
-            </span>
+            </Tag>
           )}
           {run.tx_hash && (
             <a
               href={getExplorerTxUrl(explorerUrl, run.tx_hash)}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300 transition hover:bg-emerald-500/20"
             >
-              {run.tx_mode || "TX"}: {truncateAddress(run.tx_hash, 6, 4)}
-              <ExternalLink className="h-3 w-3" />
+              <Tag
+                color="success"
+                className="!m-0 inline-flex items-center gap-1 !font-mono !text-[11px]"
+              >
+                {run.tx_mode || "TX"}: {truncateAddress(run.tx_hash, 6, 4)}
+                <ExternalLink className="inline h-3 w-3" />
+              </Tag>
             </a>
           )}
-        </div>
+        </Space>
       </div>
 
       {/* Horizontal Scrollable Pipeline Track */}
@@ -219,15 +243,13 @@ export function LangGraphTrace({
                     <div className="truncate text-xs font-semibold text-slate-100">
                       {compact ? node.short : node.label}
                     </div>
-                    <div className="mt-1 flex items-center justify-between gap-1">
-                      <span
-                        className={cn(
-                          "inline-block rounded border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider",
-                          style.badge
-                        )}
+                    <div className="mt-1.5 flex items-center justify-between gap-1">
+                      <Tag
+                        color={style.tagColor}
+                        className="!m-0 !px-1.5 !py-0 !font-mono !text-[10px] !leading-4"
                       >
-                        {node.step?.status || "pending"}
-                      </span>
+                        {translateStepStatus(node.step?.status)}
+                      </Tag>
                       {node.step &&
                         (isSelected ? (
                           <ChevronDown className="h-3 w-3 text-cyan-300" />
@@ -254,13 +276,13 @@ export function LangGraphTrace({
         <div className="mt-3 rounded-xl border border-cyan-500/25 bg-[#060a14] p-3">
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-semibold text-cyan-300">
+              <Tag color="cyan" className="!m-0 !font-mono !text-xs">
                 {activeStep.node}
-              </span>
+              </Tag>
               <span className="text-xs text-slate-300">{activeStep.summary}</span>
             </div>
             <span className="font-mono text-[11px] text-slate-400">
-              {activeStep.duration_ms}ms · {activeStep.status}
+              {activeStep.duration_ms}ms · {translateStepStatus(activeStep.status)}
             </span>
           </div>
           <pre className="max-h-52 overflow-auto rounded-lg border border-[#1b2538] bg-[#04070e] p-2.5 font-mono text-[11px] leading-relaxed text-slate-300">
@@ -271,62 +293,69 @@ export function LangGraphTrace({
 
       {/* One-Click HITL Approval Gate */}
       {isPendingApproval && (onApprove || onReject) && (
-        <div className="mt-3 rounded-xl border border-amber-500/40 bg-gradient-to-r from-amber-500/12 via-amber-500/8 to-transparent p-3.5">
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-                <ShieldCheck className="h-4 w-4 text-amber-300" />
-                Human-in-the-Loop Gate Active · Policy: {run.policy_decision}
-              </div>
-              <p className="text-xs text-slate-300">
-                Recommended action:{" "}
-                <span className="font-mono font-semibold text-amber-200">
+        <Alert
+          type="warning"
+          showIcon
+          icon={<ShieldCheck className="h-4 w-4 text-amber-300" />}
+          className="!mt-3 !rounded-xl !border-amber-500/40 !bg-amber-500/10"
+          title={
+            <span className="text-xs font-semibold text-amber-200">
+              {format(t.trace.hitlActive, { decision: run.policy_decision })}
+            </span>
+          }
+          description={
+            <div className="mt-1 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="text-xs text-slate-300">
+                {t.trace.recommendedAction}:{" "}
+                <Tag color="gold" className="!mx-1 !font-mono">
                   {run.recommended_action}
-                </span>{" "}
-                · Simulation:{" "}
+                </Tag>
+                · {t.trace.simulation}:{" "}
                 <span
                   className={
                     run.simulation_ok ? "text-emerald-300" : "text-rose-300"
                   }
                 >
-                  {run.simulation_summary || (run.simulation_ok ? "Passed" : "Warning")}
+                  {run.simulation_summary ||
+                    (run.simulation_ok ? t.common.pass : t.common.warn)}
                 </span>
-              </p>
-            </div>
+              </div>
 
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <input
-                type="text"
-                value={reviewNote}
-                onChange={(e) => setReviewNote(e.target.value)}
-                placeholder="Optional reviewer note…"
-                className="w-full rounded-lg border border-amber-500/30 bg-[#070b15] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none sm:w-48"
-              />
-              {onApprove && (
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => handleDecision("approve")}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:opacity-50"
-                >
-                  <PlayCircle className="h-3.5 w-3.5" />
-                  {isBusy ? "Executing…" : "Approve & Execute"}
-                </button>
-              )}
-              {onReject && (
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => handleDecision("reject")}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25 disabled:opacity-50"
-                >
-                  <XCircle className="h-3.5 w-3.5" />
-                  Reject
-                </button>
-              )}
+              <Space wrap size={8}>
+                <Input
+                  size="small"
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                  placeholder={t.trace.reviewerNotePlaceholder}
+                  className="!w-48"
+                  allowClear
+                />
+                {onApprove && (
+                  <Button
+                    type="primary"
+                    size="small"
+                    loading={isBusy}
+                    icon={<PlayCircle className="h-3.5 w-3.5" />}
+                    onClick={() => handleDecision("approve")}
+                  >
+                    {isBusy ? t.trace.executing : t.trace.approveExecute}
+                  </Button>
+                )}
+                {onReject && (
+                  <Button
+                    danger
+                    size="small"
+                    disabled={isBusy}
+                    icon={<XCircle className="h-3.5 w-3.5" />}
+                    onClick={() => handleDecision("reject")}
+                  >
+                    {t.trace.reject}
+                  </Button>
+                )}
+              </Space>
             </div>
-          </div>
-        </div>
+          }
+        />
       )}
     </div>
   );

@@ -1,10 +1,20 @@
 "use client";
 
 import {
-  AlertTriangle,
-  CheckCircle2,
+  Alert,
+  App as AntdApp,
+  Button,
+  Dropdown,
+  Segmented,
+  Space,
+  Tag,
+  Tooltip,
+} from "antd";
+import type { MenuProps } from "antd";
+import {
   ChevronDown,
   Flame,
+  Languages,
   Lock,
   Radio,
   RefreshCw,
@@ -12,7 +22,6 @@ import {
   Unlock,
   Wifi,
   WifiOff,
-  X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AgentConsole } from "@/components/AgentConsole";
@@ -23,6 +32,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { TestnetLab } from "@/components/TestnetLab";
 import { WalletConnectButton } from "@/components/WalletConnectButton";
 import { aegisApi } from "@/lib/api";
+import { useI18n, type Locale } from "@/lib/i18n";
 import type {
   AgentRun,
   AttackScenario,
@@ -39,24 +49,20 @@ import type {
   WatchlistItem,
   WsEnvelope,
 } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import { useAegisSocket } from "@/lib/ws";
 
-interface ToastMessage {
-  id: number;
-  tone: "success" | "error" | "info";
-  text: string;
-}
-
-const ATTACK_MENU_ITEMS: Array<{ scenario: AttackScenario; label: string }> = [
-  { scenario: "WHALE_DRAIN", label: "Whale Drain (18 ETH)" },
-  { scenario: "UNLIMITED_APPROVAL", label: "Unlimited Approval (MAX_UINT256)" },
-  { scenario: "FLASH_LOAN_ANOMALY", label: "Flash Loan Liquidity Spike" },
-  { scenario: "PROXY_UPGRADE", label: "Unauthorized Proxy Upgrade" },
-  { scenario: "NORMAL_TRANSFER", label: "Normal Baseline Transfer" },
+const ATTACK_SCENARIO_KEYS: AttackScenario[] = [
+  "WHALE_DRAIN",
+  "UNLIMITED_APPROVAL",
+  "FLASH_LOAN_ANOMALY",
+  "PROXY_UPGRADE",
+  "NORMAL_TRANSFER",
 ];
 
 export default function AegisCommandCenterPage() {
+  const { locale, setLocale, t, format } = useI18n();
+  const { message } = AntdApp.useApp();
+
   const [activeTab, setActiveTab] = useState<NavTab>("overview");
   const [loading, setLoading] = useState(true);
   const [backendError, setBackendError] = useState<string | null>(null);
@@ -72,22 +78,8 @@ export default function AegisCommandCenterPage() {
   const [injectingScenario, setInjectingScenario] =
     useState<AttackScenario | null>(null);
   const [runningPrompt, setRunningPrompt] = useState(false);
-  const [attackMenuOpen, setAttackMenuOpen] = useState(false);
-  const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const attackMenuRef = useRef<HTMLDivElement | null>(null);
   const wsRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const pushToast = useCallback(
-    (tone: ToastMessage["tone"], text: string) => {
-      const id = Date.now();
-      setToast({ id, tone, text });
-      setTimeout(() => {
-        setToast((curr) => (curr?.id === id ? null : curr));
-      }, 4200);
-    },
-    []
-  );
 
   const fetchAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -109,11 +101,11 @@ export default function AegisCommandCenterPage() {
       if (hlth) setHealth(hlth);
       setBackendError(null);
     } catch (err) {
-      const message =
+      const msg =
         err instanceof Error
           ? err.message
           : "Unable to reach AegisAgent backend API.";
-      setBackendError(message);
+      setBackendError(msg);
     } finally {
       if (!silent) setLoading(false);
     }
@@ -123,21 +115,6 @@ export default function AegisCommandCenterPage() {
     fetchAll(false);
   }, [fetchAll]);
 
-  // Close attack dropdown on outside click
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        attackMenuRef.current &&
-        !attackMenuRef.current.contains(e.target as Node)
-      ) {
-        setAttackMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  // Real-time WebSocket stream synchronization (optimistic merge + debounced refresh)
   const scheduleSilentRefresh = useCallback(() => {
     if (wsRefreshTimerRef.current) return;
     wsRefreshTimerRef.current = setTimeout(() => {
@@ -158,13 +135,17 @@ export default function AegisCommandCenterPage() {
     (envelope: WsEnvelope) => {
       if (envelope.type === "event_detected" && envelope.payload?.id) {
         const incoming = envelope.payload as unknown as OnChainEvent;
-        setEvents((prev) => [incoming, ...prev.filter((e) => e.id !== incoming.id)].slice(0, 60));
+        setEvents((prev) =>
+          [incoming, ...prev.filter((e) => e.id !== incoming.id)].slice(0, 60)
+        );
         scheduleSilentRefresh();
         return;
       }
       if (envelope.type === "agent_run_updated" && envelope.payload?.id) {
         const incomingRun = envelope.payload as unknown as AgentRun;
-        setRuns((prev) => [incomingRun, ...prev.filter((r) => r.id !== incomingRun.id)].slice(0, 30));
+        setRuns((prev) =>
+          [incomingRun, ...prev.filter((r) => r.id !== incomingRun.id)].slice(0, 30)
+        );
         scheduleSilentRefresh();
         return;
       }
@@ -182,19 +163,20 @@ export default function AegisCommandCenterPage() {
 
   // --- Handlers ---
   const handleInjectAttack = async (scenario: AttackScenario) => {
-    setAttackMenuOpen(false);
     setInjectingScenario(scenario);
     try {
       const result = await aegisApi.injectEvent({ scenario });
-      pushToast(
-        "info",
-        `Injected ${result.event.event_type} (Risk ${result.event.risk_score}/100) → Agent ${result.agent_run.status}`
+      message.info(
+        format(t.toasts.injected, {
+          eventType: result.event.event_type,
+          score: result.event.risk_score,
+          status: result.agent_run.status,
+        })
       );
       await fetchAll(true);
     } catch (err) {
-      pushToast(
-        "error",
-        err instanceof Error ? err.message : "Attack injection failed."
+      message.error(
+        err instanceof Error ? err.message : t.toasts.injectFailed
       );
     } finally {
       setInjectingScenario(null);
@@ -212,16 +194,15 @@ export default function AegisCommandCenterPage() {
         auto_execute_override: autoExecuteOverride,
       });
       setRuns((prev) => [run, ...prev.filter((r) => r.id !== run.id)]);
-      pushToast(
-        "success",
-        `LangGraph run completed: ${run.status} (${run.recommended_action})`
+      message.success(
+        format(t.toasts.agentCompleted, {
+          status: run.status,
+          action: run.recommended_action,
+        })
       );
       await fetchAll(true);
     } catch (err) {
-      pushToast(
-        "error",
-        err instanceof Error ? err.message : "Agent run failed."
-      );
+      message.error(err instanceof Error ? err.message : t.toasts.agentFailed);
     } finally {
       setRunningPrompt(false);
     }
@@ -236,15 +217,17 @@ export default function AegisCommandCenterPage() {
         event_id: evt.id,
       });
       setRuns((prev) => [run, ...prev.filter((r) => r.id !== run.id)]);
-      pushToast(
-        "success",
-        `Analyzed ${evt.event_type} → ${run.recommended_action} (${run.status})`
+      message.success(
+        format(t.toasts.analyzedEvent, {
+          eventType: evt.event_type,
+          action: run.recommended_action,
+          status: run.status,
+        })
       );
       await fetchAll(true);
     } catch (err) {
-      pushToast(
-        "error",
-        err instanceof Error ? err.message : "Event analysis failed."
+      message.error(
+        err instanceof Error ? err.message : t.toasts.analyzeFailed
       );
     } finally {
       setRunningPrompt(false);
@@ -255,15 +238,15 @@ export default function AegisCommandCenterPage() {
     try {
       const updated = await aegisApi.approveAgentRun(runId, note);
       setRuns((prev) => prev.map((r) => (r.id === runId ? updated : r)));
-      pushToast(
-        "success",
-        `Approved & executed ${updated.recommended_action}${updated.tx_hash ? ` (${updated.tx_mode})` : ""}`
+      message.success(
+        format(t.toasts.approvedExecuted, {
+          action: updated.recommended_action,
+        })
       );
       await fetchAll(true);
     } catch (err) {
-      pushToast(
-        "error",
-        err instanceof Error ? err.message : "Approval execution failed."
+      message.error(
+        err instanceof Error ? err.message : t.toasts.approvalFailed
       );
     }
   };
@@ -272,12 +255,11 @@ export default function AegisCommandCenterPage() {
     try {
       const updated = await aegisApi.rejectAgentRun(runId, note);
       setRuns((prev) => prev.map((r) => (r.id === runId ? updated : r)));
-      pushToast("info", "Guardian action rejected by operator.");
+      message.info(t.toasts.rejectedByOperator);
       await fetchAll(true);
     } catch (err) {
-      pushToast(
-        "error",
-        err instanceof Error ? err.message : "Rejection failed."
+      message.error(
+        err instanceof Error ? err.message : t.toasts.rejectionFailed
       );
     }
   };
@@ -285,14 +267,14 @@ export default function AegisCommandCenterPage() {
   const handleAddWatchlist = async (payload: CreateWatchlistPayload) => {
     const created = await aegisApi.createWatchlistItem(payload);
     setWatchlist((prev) => [created, ...prev]);
-    pushToast("success", `Added "${created.label}" to watchlist.`);
+    message.success(format(t.toasts.watchlistAdded, { label: created.label }));
     await fetchAll(true);
   };
 
   const handleDeleteWatchlist = async (id: string) => {
     await aegisApi.deleteWatchlistItem(id);
     setWatchlist((prev) => prev.filter((item) => item.id !== id));
-    pushToast("info", "Watchlist target removed.");
+    message.info(t.toasts.watchlistRemoved);
     await fetchAll(true);
   };
 
@@ -302,7 +284,7 @@ export default function AegisCommandCenterPage() {
   ): Promise<GuardrailPolicy> => {
     const updated = await aegisApi.updatePolicy(policyId, patch);
     setPolicies((prev) => prev.map((p) => (p.id === policyId ? updated : p)));
-    pushToast("success", `Guardrail policy "${updated.name}" updated.`);
+    message.success(format(t.toasts.policyUpdated, { name: updated.name }));
     return updated;
   };
 
@@ -312,9 +294,8 @@ export default function AegisCommandCenterPage() {
       setTestnetStatus(fresh);
       setOverview((prev) => (prev ? { ...prev, testnet: fresh } : prev));
     } catch (err) {
-      pushToast(
-        "error",
-        err instanceof Error ? err.message : "Failed to refresh testnet status."
+      message.error(
+        err instanceof Error ? err.message : t.toasts.refreshTestnetFailed
       );
     }
   };
@@ -323,10 +304,16 @@ export default function AegisCommandCenterPage() {
     payload: TestnetActionPayload
   ): Promise<SimulationResult> => {
     const res = await aegisApi.simulateTestnetAction(payload);
-    pushToast(
-      res.ok ? "info" : "error",
-      `Dry-run ${payload.action}: ${res.ok ? "Passed" : "Warning"} (${res.estimated_gas.toLocaleString()} gas)`
-    );
+    const toastMsg = format(t.toasts.dryRunToast, {
+      action: payload.action,
+      result: res.ok ? t.toasts.dryRunPassed : t.toasts.dryRunWarning,
+      gas: res.estimated_gas.toLocaleString(),
+    });
+    if (res.ok) {
+      message.success(toastMsg);
+    } else {
+      message.warning(toastMsg);
+    }
     return res;
   };
 
@@ -334,10 +321,16 @@ export default function AegisCommandCenterPage() {
     payload: TestnetActionPayload
   ): Promise<ExecutionResult> => {
     const res = await aegisApi.executeTestnetAction(payload);
-    pushToast(
-      res.ok ? "success" : "error",
-      `${payload.action} ${res.mode}: ${res.summary}`
-    );
+    const toastMsg = format(t.toasts.executeToast, {
+      action: payload.action,
+      mode: res.mode,
+      summary: res.summary,
+    });
+    if (res.ok) {
+      message.success(toastMsg);
+    } else {
+      message.error(toastMsg);
+    }
     await fetchAll(true);
     return res;
   };
@@ -350,6 +343,25 @@ export default function AegisCommandCenterPage() {
   const criticalAlerts =
     overview?.kpis?.critical_alerts ??
     events.filter((e) => e.severity === "CRITICAL").length;
+
+  const attackDropdownItems: MenuProps["items"] = [
+    {
+      type: "group",
+      label: t.topbar.simulateSepoliaThreat,
+      children: ATTACK_SCENARIO_KEYS.map((scenario) => ({
+        key: scenario,
+        icon: <Shield className="h-3.5 w-3.5 text-amber-400" />,
+        label: t.topbar.attacks[scenario],
+      })),
+    },
+  ];
+
+  const wsLabel =
+    socketStatus === "LIVE"
+      ? t.common.live
+      : socketStatus === "RECONNECTING"
+      ? t.common.reconnecting
+      : t.common.offline;
 
   return (
     <div className="aegis-grid-bg flex min-h-screen flex-col lg:flex-row">
@@ -371,125 +383,126 @@ export default function AegisCommandCenterPage() {
         <header className="sticky top-0 z-30 border-b border-[#1b2538] bg-[#060911]/90 backdrop-blur-md">
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-7">
             {/* Left Status Pills */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Active Chain Pill */}
-              <div className="inline-flex items-center gap-2 rounded-xl border border-[#1b2538] bg-[#0d1320] px-3 py-1.5 text-xs">
+            <Space wrap size={8}>
+              <Tag className="!m-0 !inline-flex items-center gap-2 !rounded-lg !border-[#1b2538] !bg-[#0d1320] !px-3 !py-1 text-xs">
                 <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.85)]" />
                 <span className="font-medium text-slate-200">{activeChainName}</span>
                 {testnetStatus?.latest_block ? (
-                  <span className="hidden font-mono text-[11px] text-slate-400 sm:inline">
+                  <span className="ml-1 hidden font-mono text-[11px] text-slate-400 sm:inline">
                     #{testnetStatus.latest_block.toLocaleString()}
                   </span>
                 ) : null}
-              </div>
+              </Tag>
 
-              {/* WebSocket Live Pill */}
-              <button
-                type="button"
-                onClick={reconnectNow}
-                title="Click to force WebSocket reconnect"
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-[11px] font-semibold transition",
-                  socketStatus === "LIVE"
-                    ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-300"
-                    : socketStatus === "RECONNECTING"
-                    ? "border-amber-500/35 bg-amber-500/12 text-amber-300"
-                    : "border-rose-500/35 bg-rose-500/12 text-rose-300"
-                )}
-              >
-                {socketStatus === "LIVE" ? (
-                  <Wifi className="h-3.5 w-3.5" />
-                ) : socketStatus === "RECONNECTING" ? (
-                  <Radio className="h-3.5 w-3.5 animate-pulse" />
-                ) : (
-                  <WifiOff className="h-3.5 w-3.5" />
-                )}
-                WS: {socketStatus}
-              </button>
-
-              {/* Vault Status Pill */}
-              <button
-                type="button"
-                onClick={() => setActiveTab("testnet")}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-[11px] font-semibold transition",
-                  vaultPaused
-                    ? "border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
-                    : "border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
-                )}
-              >
-                {vaultPaused ? (
-                  <Lock className="h-3.5 w-3.5" />
-                ) : (
-                  <Unlock className="h-3.5 w-3.5" />
-                )}
-                VAULT: {vaultPaused ? "PAUSED" : "ACTIVE"}
-              </button>
-            </div>
-
-            {/* Right Actions: Quick Inject Attack Dropdown + Wallet Connect */}
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="relative" ref={attackMenuRef}>
-                <button
-                  type="button"
-                  disabled={injectingScenario !== null}
-                  onClick={() => setAttackMenuOpen((o) => !o)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/12 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/22 disabled:opacity-50"
+              <Tooltip title={t.topbar.wsTooltip}>
+                <Button
+                  size="small"
+                  onClick={reconnectNow}
+                  icon={
+                    socketStatus === "LIVE" ? (
+                      <Wifi className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : socketStatus === "RECONNECTING" ? (
+                      <Radio className="h-3.5 w-3.5 animate-pulse text-amber-400" />
+                    ) : (
+                      <WifiOff className="h-3.5 w-3.5 text-rose-400" />
+                    )
+                  }
+                  className="!font-mono !text-[11px]"
                 >
-                  <Flame className="h-3.5 w-3.5 text-amber-300" />
-                  {injectingScenario ? "Injecting…" : "Inject Attack Demo"}
-                  <ChevronDown className="h-3.5 w-3.5" />
-                </button>
+                  WS: {wsLabel}
+                </Button>
+              </Tooltip>
 
-                {attackMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-64 overflow-hidden rounded-xl border border-[#1b2538] bg-[#0c1322] p-1.5 shadow-2xl">
-                    <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                      Simulate Sepolia Threat
-                    </div>
-                    {ATTACK_MENU_ITEMS.map((item) => (
-                      <button
-                        key={item.scenario}
-                        type="button"
-                        onClick={() => handleInjectAttack(item.scenario)}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs text-slate-200 transition hover:bg-cyan-500/15 hover:text-cyan-200"
-                      >
-                        <span>{item.label}</span>
-                        <Shield className="h-3.5 w-3.5 text-slate-500" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <Button
+                size="small"
+                danger={vaultPaused}
+                onClick={() => setActiveTab("testnet")}
+                icon={
+                  vaultPaused ? (
+                    <Lock className="h-3.5 w-3.5" />
+                  ) : (
+                    <Unlock className="h-3.5 w-3.5 text-emerald-400" />
+                  )
+                }
+                className="!font-mono !text-[11px]"
+              >
+                {t.topbar.vaultLabel}:{" "}
+                {vaultPaused ? t.common.paused : t.common.active}
+              </Button>
+            </Space>
+
+            {/* Right Actions: Language Switcher + AntD Attack Dropdown + Wallet */}
+            <Space wrap size={10}>
+              <Segmented<Locale>
+                size="small"
+                value={locale}
+                onChange={(val) => setLocale(val)}
+                options={[
+                  {
+                    value: "zh",
+                    label: (
+                      <span className="inline-flex items-center gap-1 px-0.5 text-xs">
+                        <Languages className="h-3 w-3" />
+                        中文
+                      </span>
+                    ),
+                  },
+                  {
+                    value: "en",
+                    label: <span className="px-0.5 text-xs">EN</span>,
+                  },
+                ]}
+              />
+
+              <Dropdown
+                trigger={["click"]}
+                disabled={injectingScenario !== null}
+                menu={{
+                  items: attackDropdownItems,
+                  onClick: ({ key }) =>
+                    void handleInjectAttack(key as AttackScenario),
+                }}
+              >
+                <Button
+                  loading={injectingScenario !== null}
+                  icon={<Flame className="h-3.5 w-3.5 text-amber-400" />}
+                  className="!border-amber-500/40 !bg-amber-500/12 !text-amber-200 hover:!bg-amber-500/22"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    {injectingScenario
+                      ? t.topbar.injecting
+                      : t.topbar.injectAttackDemo}
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </span>
+                </Button>
+              </Dropdown>
 
               <WalletConnectButton />
-            </div>
+            </Space>
           </div>
         </header>
 
         {/* Main Workspace Body */}
         <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 lg:px-7">
-          {/* Backend Offline Warning Banner */}
           {backendError && (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
-              <div className="flex items-center gap-2.5">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
-                <span>
-                  Backend API unreachable ({backendError}). Start the FastAPI
-                  server on port 8000 and click Retry.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => fetchAll(false)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/20 px-3 py-1 font-semibold text-rose-100 hover:bg-rose-500/30"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Retry
-              </button>
-            </div>
+            <Alert
+              type="error"
+              showIcon
+              className="!mb-5 !rounded-xl"
+              title={format(t.topbar.backendOffline, { error: backendError })}
+              action={
+                <Button
+                  size="small"
+                  danger
+                  icon={<RefreshCw className="h-3.5 w-3.5" />}
+                  onClick={() => fetchAll(false)}
+                >
+                  {t.common.retry}
+                </Button>
+              }
+            />
           )}
 
-          {/* Active View */}
           {activeTab === "overview" && (
             <OverviewDashboard
               overview={overview}
@@ -546,34 +559,6 @@ export default function AegisCommandCenterPage() {
           )}
         </main>
       </div>
-
-      {/* Floating Toast Notification */}
-      {toast && (
-        <div
-          className={cn(
-            "fixed bottom-5 right-5 z-50 flex max-w-md items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-2xl backdrop-blur-md",
-            toast.tone === "success"
-              ? "border-emerald-500/40 bg-[#071a14]/95 text-emerald-200"
-              : toast.tone === "error"
-              ? "border-rose-500/40 bg-[#1f0910]/95 text-rose-200"
-              : "border-cyan-500/40 bg-[#081523]/95 text-cyan-200"
-          )}
-        >
-          {toast.tone === "error" ? (
-            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
-          ) : (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-          )}
-          <span className="leading-snug">{toast.text}</span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="ml-1 rounded p-0.5 opacity-70 hover:opacity-100"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
     </div>
   );
 }

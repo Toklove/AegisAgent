@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root {
-  --font-inter: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-inter: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-jetbrains-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   color-scheme: dark;
 }
@@ -13,10 +13,6 @@
   body {
     background-color: #060911;
     color: #e2e8f0;
-  }
-
-  * {
-    border-color: #1b2538;
   }
 }
 
@@ -31,8 +27,8 @@
 }
 
 .aegis-card {
-  background: linear-gradient(180deg, rgba(15, 22, 36, 0.94) 0%, rgba(11, 16, 28, 0.96) 100%);
-  border: 1px solid #1b2538;
+  background: linear-gradient(180deg, rgba(15, 22, 36, 0.94) 0%, rgba(11, 16, 28, 0.96) 100%) !important;
+  border: 1px solid #1b2538 !important;
   box-shadow: 0 12px 32px -16px rgba(0, 0, 0, 0.75);
 }
 
@@ -41,24 +37,40 @@
 }
 
 .aegis-card-interactive:hover {
-  border-color: rgba(34, 211, 238, 0.38);
+  border-color: rgba(34, 211, 238, 0.38) !important;
   box-shadow: 0 14px 36px -14px rgba(34, 211, 238, 0.16);
 }
 
-.aegis-glow-cyan {
-  box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.25), 0 0 24px -6px rgba(34, 211, 238, 0.3);
+/* Ant Design Dark SOC harmonizations */
+.ant-menu-dark.aegis-sidebar-menu {
+  background: transparent !important;
+  border-inline-end: none !important;
 }
 
-.aegis-glow-emerald {
-  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25), 0 0 24px -6px rgba(16, 185, 129, 0.3);
+.ant-menu-dark.aegis-sidebar-menu .ant-menu-item {
+  height: auto !important;
+  line-height: 1.35 !important;
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+  margin-bottom: 4px !important;
+  border: 1px solid transparent;
 }
 
-.aegis-glow-amber {
-  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.3), 0 0 24px -6px rgba(245, 158, 11, 0.32);
+.ant-menu-dark.aegis-sidebar-menu .ant-menu-item-selected {
+  border: 1px solid rgba(34, 211, 238, 0.38) !important;
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.16) 0%, rgba(34, 211, 238, 0.04) 100%) !important;
 }
 
-.aegis-glow-rose {
-  box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.3), 0 0 24px -6px rgba(244, 63, 94, 0.32);
+.ant-table-wrapper .ant-table {
+  background: #0a101d;
+}
+
+.ant-segmented {
+  border: 1px solid #1b2538;
+}
+
+.ant-btn-primary {
+  box-shadow: 0 0 18px -4px rgba(34, 211, 238, 0.45);
 }
 
 /* Custom sleek dark scrollbar */

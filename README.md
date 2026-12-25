@@ -5,6 +5,8 @@
 **Autonomous AI On-Chain Security Guardian & EVM Testnet Execution Platform**
 
 [![Next.js](https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
+[![Ant Design](https://img.shields.io/badge/Ant%20Design-6-1677FF?logo=antdesign&logoColor=white)](https://ant.design/)
+[![i18n](https://img.shields.io/badge/i18n-中文%20%2F%20EN-22d3ee)](#key-features)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![LangGraph](https://img.shields.io/badge/LangGraph-StateGraph-1C3C3C?logo=langchain&logoColor=white)](https://langchain-ai.github.io/langgraph/)
 [![Solidity](https://img.shields.io/badge/Solidity-0.8.24-363636?logo=solidity&logoColor=white)](https://soliditylang.org/)
@@ -20,7 +22,10 @@
 ## Live Preview
 
 <p align="center">
-  <img src="./docs/assets/aegis-testnet-lab.png" alt="AegisAgent Command Center & Testnet Lab" width="100%" />
+  <img src="./docs/assets/aegis-command-center-zh.png" alt="AegisAgent Command Center (Ant Design Dark + Bilingual i18n)" width="100%" />
+</p>
+<p align="center">
+  <img src="./docs/assets/aegis-testnet-lab.png" alt="AegisAgent Testnet Lab & eth_call Simulator" width="100%" />
 </p>
 
 > **Zero-Config Out of the Box**: Works immediately in `MONITOR_MODE=simulator` without any RPC URL, private key, or LLM API key — while seamlessly switching to live **Ethereum Sepolia / Base Sepolia / Arbitrum Sepolia** RPC monitoring, OpenAI/Anthropic/Gemini reasoning, and real on-chain Guardian execution when keys are configured.
@@ -45,7 +50,7 @@
 
 | Module | Capabilities |
 | :--- | :--- |
-| **Next.js 15 Command Center** | Real-time KPI dashboard, threat radar sparklines, WebSocket (`WS: LIVE`) event stream, one-click Attack Scenario Injector (`Whale Drain`, `Unlimited Approval`, `Flash Loan`, `Proxy Upgrade`), and responsive dark SOC UI. |
+| **Next.js 15 + Ant Design UI** | Full Ant Design 6 dark SOC component library (`Menu`, `Select`, `Table`, `Dropdown`, `Switch`, `Slider`, `InputNumber`, `Segmented`, `Popconfirm`), built-in **中文 / EN bilingual i18n** (synced with AntD locale), real-time KPIs, threat radar, and one-click Attack Injector. |
 | **LangGraph 7-Node Guardian** | Deterministic `StateGraph` pipeline (`monitor_ingest` → `onchain_enrich` → `risk_analyzer` → `policy_guard` → `tx_simulator` → `hitl_gate` → `testnet_executor`) with per-node latency, JSON trace inspector, and resumable HITL approval gates. |
 | **On-Chain Monitor Engine** | Async EVM log polling & ABI/calldata decoding for ERC-20 `Transfer` / `Approval` (`MAX_UINT256` detection), EIP-1967 proxy upgrades, `AegisGuardianVault` events, and rolling-window burst/velocity anomaly scoring. |
 | **Dual-Mode Testnet Lab** | **Relayer Mode**: Backend `web3.py` `eth_call` dry-run simulation (gas estimate + ABI calldata + warnings) & execution with block explorer links.<br>**Wallet Mode**: Direct browser wallet (`wagmi` + `viem`) reads & writes on Sepolia / Base Sepolia / Arbitrum Sepolia. |

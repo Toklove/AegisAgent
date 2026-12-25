@@ -1,8 +1,20 @@
 "use client";
 
 import {
-  ChevronDown,
-  ChevronRight,
+  Alert,
+  Button,
+  Card,
+  Empty,
+  Input,
+  Popconfirm,
+  Segmented,
+  Select,
+  Space,
+  Table,
+  Tag,
+} from "antd";
+import type { TableColumnsType } from "antd";
+import {
   ExternalLink,
   Plus,
   Radio,
@@ -11,7 +23,8 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { Fragment, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { useI18n } from "@/lib/i18n";
 import type {
   CreateWatchlistPayload,
   OnChainEvent,
@@ -25,7 +38,7 @@ import {
   getExplorerAddressUrl,
   getExplorerTxUrl,
   getRiskColor,
-  getSeverityStyles,
+  getSeverityAntdColor,
   truncateAddress,
 } from "@/lib/utils";
 
@@ -41,8 +54,7 @@ interface MonitorPanelProps {
   onAnalyzeEvent: (event: OnChainEvent) => Promise<void>;
 }
 
-const SEVERITY_FILTERS = ["ALL", "CRITICAL", "HIGH", "MEDIUM", "LOW"] as const;
-const WATCHLIST_KINDS: WatchlistKind[] = ["vault", "wallet", "token", "protocol"];
+type SeverityFilter = "ALL" | "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 
 export function MonitorPanel({
   watchlist,
@@ -55,6 +67,7 @@ export function MonitorPanel({
   onDeleteWatchlist,
   onAnalyzeEvent,
 }: MonitorPanelProps) {
+  const { t, locale, format } = useI18n();
   const [label, setLabel] = useState("");
   const [address, setAddress] = useState("");
   const [kind, setKind] = useState<WatchlistKind>("vault");
@@ -62,10 +75,8 @@ export function MonitorPanel({
   const [formError, setFormError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const [severityFilter, setSeverityFilter] =
-    useState<(typeof SEVERITY_FILTERS)[number]>("ALL");
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
-  const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
 
   const handleAdd = async (e: FormEvent) => {
@@ -75,11 +86,11 @@ export function MonitorPanel({
     const trimmedLabel = label.trim();
 
     if (!trimmedLabel) {
-      setFormError("Please enter a target label.");
+      setFormError(t.monitor.errLabelRequired);
       return;
     }
     if (!/^0x[a-fA-F0-9]{40}$/.test(trimmedAddr)) {
-      setFormError("Address must be a valid 42-character EVM hex address (0x…).");
+      setFormError(t.monitor.errAddressInvalid);
       return;
     }
 
@@ -95,7 +106,7 @@ export function MonitorPanel({
       setAddress("");
       setKind("vault");
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Failed to add watchlist target.");
+      setFormError(err instanceof Error ? err.message : t.monitor.errAddFailed);
     } finally {
       setAdding(false);
     }
@@ -136,65 +147,189 @@ export function MonitorPanel({
     return true;
   });
 
+  const columns: TableColumnsType<OnChainEvent> = [
+    {
+      title: t.monitor.colSeverity,
+      dataIndex: "severity",
+      key: "severity",
+      width: 96,
+      render: (severity: OnChainEvent["severity"]) => (
+        <Tag
+          color={getSeverityAntdColor(severity)}
+          className="!m-0 !font-mono !text-[11px] !font-semibold"
+        >
+          {severity}
+        </Tag>
+      ),
+    },
+    {
+      title: t.monitor.colEventSummary,
+      key: "summary",
+      width: 240,
+      ellipsis: true,
+      render: (_, evt) => (
+        <div className="min-w-0">
+          <div className="font-mono text-xs font-semibold text-slate-100">
+            {evt.event_type}
+          </div>
+          <div className="truncate text-[11px] text-slate-400">{evt.summary}</div>
+        </div>
+      ),
+    },
+    {
+      title: t.monitor.colAddresses,
+      key: "addresses",
+      width: 155,
+      render: (_, evt) => (
+        <div className="font-mono text-[11px] text-slate-400">
+          <div>
+            {t.common.from}: {truncateAddress(evt.from_address)}
+          </div>
+          <div>
+            {t.common.to}: {truncateAddress(evt.to_address)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: t.monitor.colValue,
+      key: "value",
+      width: 105,
+      render: (_, evt) => (
+        <span className="font-mono text-xs text-slate-200">
+          {formatEth(evt.value_eth)} {evt.token_symbol}
+        </span>
+      ),
+    },
+    {
+      title: t.monitor.colRisk,
+      dataIndex: "risk_score",
+      key: "risk_score",
+      width: 72,
+      sorter: (a, b) => a.risk_score - b.risk_score,
+      render: (score: number) => (
+        <span className={cn("font-mono text-sm font-bold", getRiskColor(score))}>
+          {score}
+        </span>
+      ),
+    },
+    {
+      title: t.monitor.colStatus,
+      key: "status",
+      width: 132,
+      render: (_, evt) => (
+        <div>
+          <Tag className="!m-0 !font-mono !text-[10px]">{evt.status}</Tag>
+          <div className="mt-0.5 text-[10px] text-slate-500">
+            {formatRelativeTime(evt.created_at, locale)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: t.monitor.colAction,
+      key: "action",
+      align: "right",
+      width: 108,
+      render: (_, evt) => (
+        <Button
+          size="small"
+          type="primary"
+          ghost
+          loading={analyzingId === evt.id}
+          icon={<Sparkles className="h-3 w-3" />}
+          onClick={(e) => {
+            e.stopPropagation();
+            void handleAnalyze(evt);
+          }}
+        >
+          {analyzingId === evt.id
+            ? t.monitor.running
+            : t.monitor.analyzeWithAgent}
+        </Button>
+      ),
+    },
+  ];
+
+  const kindOptions: Array<{ value: WatchlistKind; label: string }> = [
+    { value: "vault", label: t.monitor.kinds.vault },
+    { value: "wallet", label: t.monitor.kinds.wallet },
+    { value: "token", label: t.monitor.kinds.token },
+    { value: "protocol", label: t.monitor.kinds.protocol },
+  ];
+
+  const severityOptions: Array<{ value: SeverityFilter; label: string }> = [
+    { value: "ALL", label: t.common.all },
+    { value: "CRITICAL", label: "CRITICAL" },
+    { value: "HIGH", label: "HIGH" },
+    { value: "MEDIUM", label: "MEDIUM" },
+    { value: "LOW", label: "LOW" },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Watchlist Management */}
-      <section className="aegis-card rounded-2xl p-5">
+      <Card className="aegis-card" styles={{ body: { padding: 20 } }}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
               <Radio className="h-4 w-4 text-cyan-400" />
-              Monitored On-Chain Watchlist
+              {t.monitor.watchlistTitle}
             </h2>
-            <p className="text-xs text-slate-400">
-              Vaults, wallets, ERC-20 tokens, and DeFi protocols under continuous sentinel surveillance
-            </p>
+            <p className="text-xs text-slate-400">{t.monitor.watchlistSubtitle}</p>
           </div>
-          <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-xs text-cyan-300">
-            {watchlist.length} active
-          </span>
+          <Tag color="cyan" className="!m-0 !font-mono">
+            {format(t.monitor.activeCount, { n: watchlist.length })}
+          </Tag>
         </div>
 
-        {/* Add Target Form */}
+        {/* Add Target Form — 100% Ant Design Controls */}
         <form
           onSubmit={handleAdd}
           className="mb-4 grid grid-cols-1 gap-2.5 rounded-xl border border-[#1b2538] bg-[#070b15] p-3.5 lg:grid-cols-12"
         >
-          <input
-            type="text"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder="Target label (e.g., Treasury Vault v2)"
-            className="rounded-lg border border-[#1b2538] bg-[#0b111e] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500/60 focus:outline-none lg:col-span-3"
-          />
-          <input
-            type="text"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            placeholder="0x… EVM contract or wallet address"
-            className="rounded-lg border border-[#1b2538] bg-[#0b111e] px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500/60 focus:outline-none lg:col-span-5"
-          />
-          <select
-            value={kind}
-            onChange={(e) => setKind(e.target.value as WatchlistKind)}
-            className="rounded-lg border border-[#1b2538] bg-[#0b111e] px-3 py-2 text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none lg:col-span-2"
-          >
-            {WATCHLIST_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k.toUpperCase()}
-              </option>
-            ))}
-          </select>
-          <button
-            type="submit"
-            disabled={adding}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50 lg:col-span-2"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {adding ? "Adding…" : "Add Target"}
-          </button>
+          <div className="lg:col-span-3">
+            <Input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder={t.monitor.labelPlaceholder}
+              allowClear
+            />
+          </div>
+          <div className="lg:col-span-5">
+            <Input
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder={t.monitor.addressPlaceholder}
+              className="!font-mono"
+              allowClear
+            />
+          </div>
+          <div className="lg:col-span-2">
+            <Select<WatchlistKind>
+              value={kind}
+              onChange={(val) => setKind(val)}
+              options={kindOptions}
+              placeholder={t.monitor.kindPlaceholder}
+              popupMatchSelectWidth={false}
+              className="w-full"
+            />
+          </div>
+          <div className="lg:col-span-2">
+            <Button
+              type="primary"
+              htmlType="submit"
+              block
+              loading={adding}
+              icon={<Plus className="h-3.5 w-3.5" />}
+            >
+              {adding ? t.monitor.adding : t.monitor.addTarget}
+            </Button>
+          </div>
           {formError && (
-            <p className="text-xs text-rose-400 lg:col-span-12">{formError}</p>
+            <div className="lg:col-span-12">
+              <Alert type="error" showIcon title={formError} />
+            </div>
           )}
         </form>
 
@@ -210,9 +345,9 @@ export function MonitorPanel({
                   <span className="truncate text-sm font-semibold text-white">
                     {item.label}
                   </span>
-                  <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-cyan-300">
+                  <Tag color="cyan" className="!m-0 !font-mono !text-[10px] uppercase">
                     {item.kind}
-                  </span>
+                  </Tag>
                 </div>
                 <a
                   href={getExplorerAddressUrl(explorerUrl, item.address)}
@@ -224,227 +359,119 @@ export function MonitorPanel({
                   <ExternalLink className="h-3 w-3" />
                 </a>
                 <div className="text-[11px] text-slate-500">
-                  Chain {item.chain_id} · Added {formatRelativeTime(item.created_at)}
+                  {format(t.monitor.chainAdded, {
+                    chainId: item.chain_id,
+                    time: formatRelativeTime(item.created_at, locale),
+                  })}
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={deletingId === item.id}
-                onClick={() => handleDelete(item.id)}
-                title="Remove target from watchlist"
-                className="rounded-lg border border-transparent p-1.5 text-slate-500 transition hover:border-rose-500/35 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-40"
+              <Popconfirm
+                title={t.monitor.removeConfirmTitle}
+                onConfirm={() => handleDelete(item.id)}
+                okText={t.common.confirm}
+                cancelText={t.common.cancel}
               >
-                <Trash2 className="h-4 w-4" />
-              </button>
+                <Button
+                  type="text"
+                  danger
+                  size="small"
+                  loading={deletingId === item.id}
+                  icon={<Trash2 className="h-4 w-4" />}
+                />
+              </Popconfirm>
             </div>
           ))}
 
           {watchlist.length === 0 && (
-            <div className="col-span-full rounded-xl border border-dashed border-[#1b2538] bg-[#070b15] p-6 text-center text-xs text-slate-500">
-              No addresses in watchlist yet. Add a vault or wallet address above.
+            <div className="col-span-full">
+              <Empty description={t.monitor.noWatchlist} />
             </div>
           )}
         </div>
-      </section>
+      </Card>
 
-      {/* Filterable On-Chain Event Stream Table */}
-      <section className="aegis-card rounded-2xl p-5">
+      {/* Filterable On-Chain Event Stream AntD Table */}
+      <Card className="aegis-card" styles={{ body: { padding: 20 } }}>
         <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="text-sm font-semibold text-white">
-              On-Chain Event Stream
+              {t.monitor.streamTitle}
             </h2>
-            <p className="text-xs text-slate-400">
-              Click any row to inspect decoded ABI & raw payload JSON or dispatch to LangGraph
-            </p>
+            <p className="text-xs text-slate-400">{t.monitor.streamSubtitle}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Severity Filter Pills */}
-            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#1b2538] bg-[#070b15] p-1">
-              {SEVERITY_FILTERS.map((sev) => (
-                <button
-                  key={sev}
-                  type="button"
-                  onClick={() => setSeverityFilter(sev)}
-                  className={cn(
-                    "rounded-lg px-2.5 py-1 font-mono text-[11px] font-medium transition",
-                    severityFilter === sev
-                      ? "bg-cyan-500/20 text-cyan-200"
-                      : "text-slate-400 hover:text-slate-200"
-                  )}
-                >
-                  {sev}
-                </button>
-              ))}
-            </div>
+          <Space wrap size={8}>
+            <Segmented<SeverityFilter>
+              size="small"
+              value={severityFilter}
+              onChange={(val) => setSeverityFilter(val)}
+              options={severityOptions}
+            />
 
-            {/* Search Input */}
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter hash / addr / type…"
-                className="w-48 rounded-xl border border-[#1b2538] bg-[#070b15] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500/50 focus:outline-none"
-              />
-            </div>
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t.monitor.searchPlaceholder}
+              prefix={<Search className="h-3.5 w-3.5 text-slate-500" />}
+              allowClear
+              className="!w-52"
+            />
 
-            <button
-              type="button"
+            <Button
+              loading={loading}
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
               onClick={() => onRefresh()}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#1b2538] bg-[#0b111e] px-3 py-1.5 text-xs text-slate-300 transition hover:border-cyan-500/40 hover:text-white"
             >
-              <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-              Refresh
-            </button>
-          </div>
+              {t.common.refresh}
+            </Button>
+          </Space>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-[#1b2538]">
-          <table className="w-full min-w-[820px] border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#1b2538] bg-[#070b15] font-mono text-[11px] uppercase tracking-wider text-slate-400">
-                <th className="w-8 px-3 py-3" />
-                <th className="px-3 py-3">Severity</th>
-                <th className="px-3 py-3">Event & Summary</th>
-                <th className="px-3 py-3">Addresses</th>
-                <th className="px-3 py-3">Value</th>
-                <th className="px-3 py-3">Risk</th>
-                <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1b2538] bg-[#0a101d]">
-              {filteredEvents.map((evt) => {
-                const sev = getSeverityStyles(evt.severity);
-                const isExpanded = expandedEventId === evt.id;
-
-                return (
-                  <Fragment key={evt.id}>
-                    <tr
-                      onClick={() =>
-                        setExpandedEventId((prev) =>
-                          prev === evt.id ? null : evt.id
-                        )
-                      }
-                      className="cursor-pointer transition hover:bg-[#10182b]"
-                    >
-                      <td className="px-3 py-3 text-slate-500">
-                        {isExpanded ? (
-                          <ChevronDown className="h-4 w-4 text-cyan-400" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4" />
-                        )}
-                      </td>
-                      <td className="px-3 py-3">
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold",
-                            sev.badge
-                          )}
-                        >
-                          <span className={cn("h-1.5 w-1.5 rounded-full", sev.dot)} />
-                          {evt.severity}
-                        </span>
-                      </td>
-                      <td className="max-w-xs px-3 py-3">
-                        <div className="font-mono font-semibold text-slate-100">
-                          {evt.event_type}
-                        </div>
-                        <div className="truncate text-[11px] text-slate-400">
-                          {evt.summary}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 font-mono text-[11px] text-slate-400">
-                        <div>From: {truncateAddress(evt.from_address)}</div>
-                        <div>To: {truncateAddress(evt.to_address)}</div>
-                      </td>
-                      <td className="px-3 py-3 font-mono text-slate-200">
-                        {formatEth(evt.value_eth)} {evt.token_symbol}
-                      </td>
-                      <td className="px-3 py-3">
-                        <span
-                          className={cn(
-                            "font-mono text-sm font-bold",
-                            getRiskColor(evt.risk_score)
-                          )}
-                        >
-                          {evt.risk_score}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3">
-                        <span className="rounded border border-[#1b2538] bg-[#070b15] px-2 py-0.5 font-mono text-[10px] text-slate-300">
-                          {evt.status}
-                        </span>
-                        <div className="mt-0.5 text-[10px] text-slate-500">
-                          {formatRelativeTime(evt.created_at)}
-                        </div>
-                      </td>
-                      <td
-                        className="px-3 py-3 text-right"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          disabled={analyzingId === evt.id}
-                          onClick={() => handleAnalyze(evt)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/35 bg-cyan-500/12 px-2.5 py-1.5 text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50"
-                        >
-                          <Sparkles className="h-3 w-3" />
-                          {analyzingId === evt.id
-                            ? "Running…"
-                            : "Analyze with AegisAgent"}
-                        </button>
-                      </td>
-                    </tr>
-
-                    {isExpanded && (
-                      <tr className="bg-[#060a14]">
-                        <td colSpan={8} className="p-4">
-                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-400">
-                              <span>Event ID: {evt.id}</span>
-                              <span>Block: #{evt.block_number}</span>
-                              <span>Source: {evt.source}</span>
-                            </div>
-                            <a
-                              href={getExplorerTxUrl(explorerUrl, evt.tx_hash)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 font-mono text-[11px] text-cyan-300 hover:underline"
-                            >
-                              Tx: {truncateAddress(evt.tx_hash, 10, 8)}
-                              <ExternalLink className="h-3 w-3" />
-                            </a>
-                          </div>
-                          <pre className="max-h-60 overflow-auto rounded-xl border border-[#1b2538] bg-[#04070e] p-3 font-mono text-[11px] leading-relaxed text-slate-300">
-                            {JSON.stringify(evt.raw_data ?? {}, null, 2)}
-                          </pre>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-
-              {filteredEvents.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={8}
-                    className="px-4 py-10 text-center text-xs text-slate-500"
+        <Table<OnChainEvent>
+          rowKey="id"
+          columns={columns}
+          dataSource={filteredEvents}
+          size="small"
+          scroll={{ x: 860 }}
+          pagination={{ pageSize: 10, showSizeChanger: false }}
+          locale={{
+            emptyText: <Empty description={t.monitor.noMatchingEvents} />,
+          }}
+          expandable={{
+            expandRowByClick: true,
+            expandedRowRender: (evt) => (
+              <div className="space-y-2 p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <Space wrap size={12} className="font-mono text-[11px] text-slate-400">
+                    <span>
+                      {t.monitor.eventId}: {evt.id}
+                    </span>
+                    <span>
+                      {t.common.block}: #{evt.block_number}
+                    </span>
+                    <span>
+                      {t.common.source}: {evt.source}
+                    </span>
+                  </Space>
+                  <a
+                    href={getExplorerTxUrl(explorerUrl, evt.tx_hash)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-[11px] text-cyan-300 hover:underline"
                   >
-                    No events match the current filter.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                    {t.monitor.txLabel}: {truncateAddress(evt.tx_hash, 10, 8)}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+                <pre className="max-h-60 overflow-auto rounded-xl border border-[#1b2538] bg-[#04070e] p-3 font-mono text-[11px] leading-relaxed text-slate-300">
+                  {JSON.stringify(evt.raw_data ?? {}, null, 2)}
+                </pre>
+              </div>
+            ),
+          }}
+        />
+      </Card>
     </div>
   );
 }
